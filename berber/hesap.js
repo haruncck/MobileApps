@@ -188,7 +188,8 @@
   BR.RENKLER = ['#2F6FDE', '#D9822B', '#1F9D7A', '#8B5CF6', '#D6457A', '#2AA7C9', '#7A8B2E', '#B4532A'];
   const ISLEMLER = [['sac', 'Saç', 30], ['sakal', 'Sakal', 15], ['sacsakal', 'Saç + Sakal', 45], ['cocuk', 'Çocuk Tıraşı', 30],
     ['agda', 'Ağda', 15], ['fon', 'Yıkama + Fön', 15], ['cilt', 'Cilt Bakımı', 30]];
-  const VARSAYILAN_AYAR = () => ({ dukkan: '', acilis: '09:00', kapanis: '21:00', adim: 30, kapali: [0], ornek: false, ornekGun: '' });
+  const VARSAYILAN_AYAR = () => ({ dukkan: '', acilis: '09:00', kapanis: '21:00', adim: 30, kapali: [0], ornek: false, ornekGun: '',
+    sonYedek: '', yedekErtele: '' }); // yedek: son yedek günü, hatırlatmanın ertelendiği gün
 
   BR.varsayilanVeri = () => ({
     ayar: VARSAYILAN_AYAR(),
@@ -197,6 +198,14 @@
     giderler: [],       // { id, tarih, tutar, tur, not, sabitId? }
     sabitGiderler: [],  // her ay kendiliğinden yazılanlar: { id, tur, tutar, gun, not, baslangic: 'YYYY-AA', sonAy: 'YYYY-AA' }
   });
+
+  /* ---------- yedek ---------- */
+  // Kullanıcının kendi kaydı (örnek olmayan randevu ve gider) birikmişse ve 30 gündür yedek alınmadıysa hatırlatılır.
+  BR.yedekDurumu = (veri, bugun) => {
+    const kendi = veri.randevular.filter(r => r.ornek !== true).length + (veri.giderler || []).filter(x => x.ornek !== true).length;
+    const a = veri.ayar, gun = a.sonYedek ? Math.round((BR.tarihOku(bugun) - BR.tarihOku(a.sonYedek)) / 864e5) : null;
+    return { kendi, gun, hatirlat: kendi >= 5 && (gun === null || gun >= 30) && !(a.yedekErtele && bugun < a.yedekErtele) };
+  };
 
   /* ---------- giderler ---------- */
   BR.GIDER_TURLERI = ['Kira', 'Fatura', 'Malzeme', 'Maaş', 'Vergi', 'Diğer'];
@@ -242,6 +251,8 @@
       kapali: Array.isArray(a.kapali) ? [...new Set(a.kapali.filter(n => Number.isInteger(n) && n >= 0 && n <= 6))] : v.kapali,
       ornek: a.ornek === true,
       ornekGun: tarihGecerli(a.ornekGun) ? a.ornekGun : '', // örnek verinin hangi güne göre üretildiği
+      sonYedek: tarihGecerli(a.sonYedek) ? a.sonYedek : '',
+      yedekErtele: tarihGecerli(a.yedekErtele) ? a.yedekErtele : '',
     };
     if (SAAT_RE.test(a.acilis) && SAAT_RE.test(a.kapanis) && BR.dakika(a.kapanis) > BR.dakika(a.acilis)) { ayar.acilis = a.acilis; ayar.kapanis = a.kapanis; }
     const islemler = x.islemler.filter(i => nesne(i) && tekBosluk(i.ad)).map((i, n) => ({

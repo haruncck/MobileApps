@@ -16,7 +16,7 @@ await mkdir(cikti, { recursive: true });
 const TUR = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png',
   '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 const sunucu = createServer(async (istek, yanit) => {
-  let yol = decodeURIComponent(new URL(istek.url, 'http://x').pathname);
+  let yol = decodeURIComponent(new URL(istek.url, 'http://x').pathname).replace(/^\/berber-deneme\//, '/');
   if (yol.endsWith('/')) yol += 'index.html';
   const dosya = path.join(kok, yol);
   if (!dosya.startsWith(kok)) { yanit.writeHead(403).end(); return; }
@@ -845,7 +845,7 @@ const konus = (s, yazi, ara) => s.evaluate(([y, a]) => window.__ses.konus(y, a),
   await s.evaluate(() => Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(r, 6000))]));
   await s.goto(adres + '?fbclid=WA1'); await s.waitForSelector('.rnd'); await s.waitForTimeout(600);
   const anahtarlar = await s.evaluate(async () => { const ad = (await caches.keys()).find(k => k.startsWith('berber-')); return [ad, ...(await (await caches.open(ad)).keys()).map(r => r.url)]; });
-  denet(anahtarlar[0] === 'berber-v3' && !anahtarlar.some(u => u.includes('?')), 'çevrimdışı: önbellekte parametreli adres tutulmaz');
+  denet(anahtarlar[0] === 'berber-v4' && !anahtarlar.some(u => u.includes('?')), 'çevrimdışı: önbellekte parametreli adres tutulmaz');
   await baglam.setOffline(true); hatalar.length = 0;
   await s.goto(adres + '?fbclid=WA2').catch(() => {});
   denet(await s.waitForSelector('.rnd', { timeout: 6000 }).then(() => true, () => false), 'çevrimdışı: parametreli bağlantı internetsiz de açılır');
@@ -979,6 +979,67 @@ const konus = (s, yazi, ara) => s.evaluate(([y, a]) => window.__ses.konus(y, a),
   await s.click('#temiz-evet'); await s.waitForSelector('#sayfa:not(.acik)', { state: 'attached' });
   const k = await kayit(s);
   denet(k.giderler.length === 1 && k.giderler[0].tutar === 99.9 && k.sabitGiderler.length === 0, 'örnek: örnek giderler silinir, kendi eklenen kalır');
+  await baglam.close();
+}
+
+/* ---------- yedek hatırlatması ve paylaşma ---------- */
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+const eskiVeri = (sonYedek) => {
+  const v = BR.varsayilanVeri(); v.ayar.dukkan = 'Yedek Deneme'; v.ayar.sonYedek = sonYedek || '';
+  for (let i = 1; i <= 6; i++) v.randevular.push({ id: 'r' + i, tarih: '2026-11-0' + i, saat: '10:00', sure: 30, ad: 'Müşteri ' + i, tel: '', islemId: 'sac', islemAd: 'Saç', fiyat: null, durum: 'bekliyor', not: '' });
+  return v;
+};
+{
+  // hatırlatma şeridi
+  const { baglam, s } = await ac('light', JSON.stringify(eskiVeri('2026-10-12')));
+  denet(await s.locator('#yedek-serit').isVisible() && (await s.locator('#yedek-serit').innerText()).includes('40 gün'), 'yedek: 40 gündür yedek alınmadıysa hatırlatma çıkar');
+  denet((await s.locator('#yedek-git').boundingBox()).height >= 48 && (await s.locator('#yedek-sonra').boundingBox()).height >= 48, 'yedek: hatırlatma düğmeleri en az 48 px');
+  await tasmaYok(s, 'yedek şeridi');
+  await cek(s, '33-yedek-hatirlatma');
+  await s.click('#yedek-sonra');
+  denet(await s.locator('#yedek-serit').count() === 0 && (await kayit(s)).ayar.yedekErtele === '2026-11-28', 'yedek: "Sonra" bir hafta erteler');
+  await s.evaluate(() => { const v = JSON.parse(localStorage.getItem('berber-v1')); v.ayar.yedekErtele = ''; localStorage.setItem('berber-v1', JSON.stringify(v)); });
+  await s.reload(); await s.waitForSelector('#yedek-serit');
+  await s.click('#yedek-git');
+  denet(await s.locator('#sekmeler [data-sekme="ayar"]').getAttribute('aria-current') === 'page' && (await s.locator('#yedek-durum').innerText()).includes('40 gün önce'), 'yedek: "Yedek al" ayarlardaki yedek bölümüne götürür');
+  const [inen] = await Promise.all([s.waitForEvent('download'), s.click('#yedek-indir')]);
+  denet((await kayit(s)).ayar.sonYedek === '2026-11-21' && (await s.locator('#yedek-durum').innerText()).includes('bugün'), 'yedek: indirince son yedek tarihi bugün olur');
+  denet(JSON.parse(await readFile(await inen.path(), 'utf8')).randevular.length === 6, 'yedek: indirilen dosya eksiksiz');
+  await s.click('#sekmeler [data-sekme="gun"]');
+  denet(await s.locator('#yedek-serit').count() === 0, 'yedek: yedek alınca hatırlatma kalkar');
+  await baglam.close();
+  const b = await ac('light');
+  denet(await b.s.locator('#yedek-serit').count() === 0, 'yedek: yalnızca örnek veri varken hatırlatma çıkmaz');
+  await b.baglam.close();
+}
+{
+  // paylaşım sayfasıyla yedek (Drive'a ya da başka yere)
+  const { baglam, s } = await ac('light', JSON.stringify(eskiVeri()), false,
+    `navigator.canShare = () => true; navigator.share = async x => { window.__paylasilan = x.files[0].name + '|' + (await x.files[0].text()).length; };`);
+  await s.click('#sekmeler [data-sekme="ayar"]');
+  denet((await s.locator('#yedek-durum').innerText()).includes('Henüz yedek alınmadı'), 'yedek: hiç alınmadıysa bunu yazar');
+  await s.click('#yedek-paylas');
+  await s.waitForFunction(() => window.__paylasilan);
+  denet((await s.evaluate(() => window.__paylasilan)).startsWith('berber-yedek-2026-11-21.json|') && (await kayit(s)).ayar.sonYedek === '2026-11-21', 'yedek: paylaşım sayfasına dosya verilir ve tarih yazılır');
+  await baglam.close();
+  const b = await ac('light', JSON.stringify(eskiVeri()), false, 'delete Navigator.prototype.canShare; delete Navigator.prototype.share;');
+  await b.s.click('#sekmeler [data-sekme="ayar"]');
+  denet(await b.s.locator('#yedek-paylas').count() === 0, 'yedek: paylaşım desteklenmiyorsa düğme görünmez');
+  await b.baglam.close();
+}
+{
+  // deneme adresi: ayrı kayıt kullanır, canlı veriye dokunmaz
+  const baglam = await tarayici.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', locale: 'tr-TR', timezoneId: 'Europe/Istanbul' });
+  const s = await baglam.newPage();
+  await s.clock.install({ time: new Date('2026-11-21T14:25:00+03:00') });
+  await s.goto(adres); await s.waitForSelector('.rnd');
+  await s.evaluate(() => localStorage.setItem('berber-v1', JSON.stringify({ canli: true })));
+  await s.goto(adres + 'berber-deneme/'); await s.waitForSelector('.rnd');
+  denet((await s.locator('#baslik-dukkan').innerText()).includes('Deneme'), 'deneme: başlıkta deneme sürümü olduğu yazar');
+  await s.locator('.dilim.bos').first().click(); await s.waitForSelector('#sayfa.acik #f-ad');
+  await s.fill('#f-ad', 'Deneme Kaydı'); await s.click('#f-kaydet'); await s.waitForSelector('#sayfa:not(.acik)', { state: 'attached' });
+  const depo = await s.evaluate(() => ({ canli: localStorage.getItem('berber-v1'), deneme: !!localStorage.getItem('berber-deneme-v1') }));
+  denet(depo.canli === '{"canli":true}' && depo.deneme, 'deneme: ayrı kayıt anahtarı kullanır, canlı kayıt değişmez');
   await baglam.close();
 }
 

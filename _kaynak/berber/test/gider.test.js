@@ -84,3 +84,25 @@ test('ornekleriSil ve ornekYenile kullanıcının giderlerine dokunmaz', () => {
   eq(new Set(y.giderler.map(x => x.id)).size, y.giderler.length);
   eq(y.sabitGiderler.filter(x => x.ornek).length, v.sabitGiderler.filter(x => x.ornek).length);
 });
+
+/* ---- yedek durumu ---- */
+test('yedekDurumu: kendi kaydı olan ve uzun süredir yedek almayan kullanıcıya hatırlatır', () => {
+  const v = BR.varsayilanVeri();
+  const kayit = n => { for (let i = 0; i < n; i++) v.randevular.push(rnd('2026-11-0' + (i + 1), '10:00', null)); };
+  deepEq(BR.yedekDurumu(v, '2026-11-30'), { kendi: 0, gun: null, hatirlat: false });       // boş defter: hatırlatma yok
+  kayit(4); eq(BR.yedekDurumu(v, '2026-11-30').hatirlat, false);                            // birkaç kayıt: henüz değil
+  kayit(1); v.giderler.push(g('x', '2026-11-01', 10));
+  deepEq(BR.yedekDurumu(v, '2026-11-30'), { kendi: 6, gun: null, hatirlat: true });         // hiç yedek yok
+  v.ayar.sonYedek = '2026-11-20'; deepEq(BR.yedekDurumu(v, '2026-11-30'), { kendi: 6, gun: 10, hatirlat: false });
+  v.ayar.sonYedek = '2026-10-21'; deepEq(BR.yedekDurumu(v, '2026-11-30'), { kendi: 6, gun: 40, hatirlat: true });
+  v.ayar.yedekErtele = '2026-12-05'; eq(BR.yedekDurumu(v, '2026-11-30').hatirlat, false);   // "sonra" denmiş
+  eq(BR.yedekDurumu(v, '2026-12-05').hatirlat, true);
+  const o = BR.ornekVeri('2026-11-30'); eq(BR.yedekDurumu(o, '2026-11-30').kendi, 0);        // örnek kayıtlar sayılmaz
+});
+test('dogrula: yedek alanları korunur, bozuksa boşaltılır', () => {
+  const v = BR.dogrula({ ayar: { sonYedek: '2026-11-20', yedekErtele: '2026-12-01' }, islemler: [], randevular: [] });
+  deepEq([v.ayar.sonYedek, v.ayar.yedekErtele], ['2026-11-20', '2026-12-01']);
+  const w = BR.dogrula({ ayar: { sonYedek: 'dün', yedekErtele: 5 }, islemler: [], randevular: [] });
+  deepEq([w.ayar.sonYedek, w.ayar.yedekErtele], ['', '']);
+  const y = BR.varsayilanVeri().ayar; deepEq([y.sonYedek, y.yedekErtele], ['', '']);
+});

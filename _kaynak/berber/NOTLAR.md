@@ -159,3 +159,17 @@ Kararlar ve sınırlar:
 | Giderler için sesle ekleme yok | Elle girilir |
 
 Kontroller: 70 hesap testi, 239 ekran denetimi. Gerçek telefonda denenmedi.
+
+## Yedek hatırlatması ve veri güvenliği (30 Kasım 2026 eki)
+
+- **Hatırlatma:** kullanıcının en az 5 kendi kaydı varsa ve 30 gündür yedek alınmadıysa (ya da hiç alınmadıysa) gün ekranının
+  başında şerit çıkar. "Sonra" bir hafta erteler. Ayarlar'da son yedek tarihi yazar (`ayar.sonYedek`).
+- **Paylaşarak yedek:** telefon dosya paylaşımını destekliyorsa "Drive'a ya da başka yere gönder" düğmesi paylaşım sayfasını açar.
+- **Kalıcı depolama:** ilk kayıtta tarayıcıdan verinin yer açmak için silinmemesi istenir (`navigator.storage.persist`).
+  Tarayıcı kabul etmeyebilir; kullanıcının elle temizlemesine karşı korumaz.
+- **Deneme adresi:** adresinde "deneme" geçen kopya (`…/berber-deneme/`) ayrı kayıt anahtarı (`berber-deneme-v1`) ve ayrı
+  önbellek kullanır; başlıkta "(Deneme sürümü)" yazar. Canlı veriye dokunmadan yeni sürümü denemek içindir.
+- Google Drive'a doğrudan yedekleme denendi ve bırakıldı: sunucusuz çalıştığı için izin bir saatte doluyordu, tam otomatik
+  olmuyordu. Yerine girişli bulut yedeği (Supabase) yapılacak.
+
+Kontroller: 72 hesap testi, 253 ekran denetimi. Gerçek telefonda denenmedi.

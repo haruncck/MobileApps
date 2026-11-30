@@ -69,8 +69,8 @@ body.kilit{overflow:hidden}
 
 /* ---------- gövde ---------- */
 #govde{padding:0 12px calc(var(--sekme-y) + var(--alt) + 152px);max-width:560px;margin:0 auto}
-#ornek-serit{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 8px 8px;padding:4px 4px 4px 12px;background:var(--uyari-zemin);color:var(--uyari-yazi);border-radius:10px;font-size:14px}
-#ornek-serit button{min-height:48px;padding:0 12px;border:1px solid currentColor;border-radius:8px;font-weight:600;flex:none}
+#ornek-serit,#yedek-serit{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 8px 8px;padding:4px 4px 4px 12px;background:var(--uyari-zemin);color:var(--uyari-yazi);border-radius:10px;font-size:14px}
+#ornek-serit button,#yedek-serit button{min-height:48px;padding:0 12px;border:1px solid currentColor;border-radius:8px;font-weight:600;flex:none}
 .ozet{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px;padding:14px 4px 8px;color:var(--soluk);font-size:15px}
 .ozet b{font:600 19px var(--serif);color:var(--murekkep);font-variant-numeric:tabular-nums}
 #kapali-not{margin-left:auto;font-size:13px;font-weight:600;color:var(--kirmizi)}
@@ -235,6 +235,12 @@ body:not([data-sekme="gun"]) #fab,body:not([data-sekme="gun"]) #mikrofon,body:no
 #kasa-not{margin:10px 4px 0}
 .kasa-dagilim{margin-top:14px}
 
+#yedek-serit{background:var(--mavi-zemin);color:var(--murekkep);gap:6px}
+#yedek-serit span{flex:1;min-width:0}
+#yedek-serit button{padding:0 10px}
+#yedek-durum{margin:0;font-size:15px;font-weight:600}
+.kutu h3{margin:8px 0 0;font:600 16px/1.2 var(--serif)}
+
 /* ---------- ayarlar ---------- */
 .kutu{padding:18px 4px 20px;border-bottom:1px solid var(--cizgi);display:flex;flex-direction:column;gap:10px}
 .kutu:last-child{border-bottom:0}
@@ -294,7 +300,9 @@ body.gecis{animation:dokunma-kilidi .38s}
     document.querySelector('#govde').innerHTML = '<p id="yuklenemedi" style="padding:24px 4px;font-size:17px">Uygulama yüklenemedi. İnternete bağlanıp sayfayı yenileyin.</p>';
     return;
   }
-  const ANAHTAR = 'berber-v1';
+  // Deneme adresi ("…/berber-deneme/") ayrı kayıt kullanır: aynı telefonda canlı veriye dokunmaz.
+  const DENEME = /deneme/.test(location.pathname);
+  const ANAHTAR = DENEME ? 'berber-deneme-v1' : 'berber-v1';
   const $ = s => document.querySelector(s);
   const k = BR.kacis;
   const simdi = () => new Date();
@@ -322,8 +330,14 @@ body.gecis{animation:dokunma-kilidi .38s}
     }
     return BR.ornekVeri(bugun());
   }
+  let kaliciIstendi = false;
   function kaydet() {
-    try { localStorage.setItem(ANAHTAR, JSON.stringify(d.veri)); return true; }
+    try {
+      localStorage.setItem(ANAHTAR, JSON.stringify(d.veri));
+      // Tarayıcıdan bu verinin yer açmak için kendiliğinden silinmemesi istenir (kullanıcının elle silmesine engel değildir).
+      if (!kaliciIstendi && navigator.storage && navigator.storage.persist) { kaliciIstendi = true; navigator.storage.persist().catch(() => {}); }
+      return true;
+    }
     catch (e) { kayitUyarisi(); return false; }
   }
 
@@ -354,7 +368,7 @@ body.gecis{animation:dokunma-kilidi .38s}
 
   /* ---------- üst bölüm ---------- */
   function ustHtml() {
-    const dukkan = `<div id="baslik-dukkan">${k(d.veri.ayar.dukkan || 'Berber Randevu')}</div>`;
+    const dukkan = `<div id="baslik-dukkan">${k((d.veri.ayar.dukkan || 'Berber Randevu') + (DENEME ? ' (Deneme sürümü)' : ''))}</div>`;
     if (d.sekme !== 'gun') {
       return `<div class="ust-satir">${dukkan}</div><h1 class="ust-baslik">${{ ist: 'İstatistik', gider: 'Giderler', ayar: 'Ayarlar' }[d.sekme]}</h1><div class="direk"></div>`;
     }
@@ -371,7 +385,14 @@ body.gecis{animation:dokunma-kilidi .38s}
         <label class="tarih-kutu"><h1 id="baslik-tarih" style="margin:0">${k(gunBaslik(d.tarih))}</h1><input type="date" id="tarih-sec" value="${d.tarih}" aria-label="Tarih seç"></label>
         <button type="button" class="ok" id="sonraki" aria-label="Sonraki gün">›</button>
       </div>
-      <div class="hafta">${hafta}</div>${d.veri.ayar.ornek ? `<div id="ornek-serit"><span>${d.kapaliAcilis === d.tarih ? 'Bugün kapalı; ilk açık gün gösteriliyor. Bunlar örnek randevular.' : 'Bunlar örnek randevular.'}</span><button type="button" id="temiz-basla">Örnekleri sil</button></div>` : ''}<div class="direk"></div>`;
+      <div class="hafta">${hafta}</div>${yedekSeridi()}${d.veri.ayar.ornek ? `<div id="ornek-serit"><span>${d.kapaliAcilis === d.tarih ? 'Bugün kapalı; ilk açık gün gösteriliyor. Bunlar örnek randevular.' : 'Bunlar örnek randevular.'}</span><button type="button" id="temiz-basla">Örnekleri sil</button></div>` : ''}<div class="direk"></div>`;
+  }
+
+  // Uzun süredir yedek alınmadıysa gün ekranının başında hatırlatma
+  function yedekSeridi() {
+    const y = BR.yedekDurumu(d.veri, bugun());
+    if (!y.hatirlat) return '';
+    return `<div id="yedek-serit"><span>${y.gun === null ? 'Henüz yedek almadınız.' : `Son yedekten bu yana ${y.gun} gün geçti.`}</span><button type="button" id="yedek-sonra">Sonra</button><button type="button" id="yedek-git">Yedek al</button></div>`;
   }
 
   /* ---------- gün ekranı ---------- */
@@ -596,8 +617,10 @@ body.gecis{animation:dokunma-kilidi .38s}
           `<button type="button" class="tasi" data-yukari="${k(i.id)}" aria-label="${k(i.ad)} yukarı taşı"${n === 0 ? ' disabled' : ''}>↑</button><button type="button" class="tasi" data-asagi="${k(i.id)}" aria-label="${k(i.ad)} aşağı taşı"${n === liste.length - 1 ? ' disabled' : ''}>↓</button></li>`).join('')}</ul>
         <button type="button" class="ikincil" id="islem-ekle">İşlem ekle</button></section>
       <section class="kutu"><h2>Yedek</h2>
-        <p class="aciklama">Randevular yalnızca bu telefonda durur. Telefon değişirse ya da tarayıcı verileri silinirse kaybolur. Ara sıra yedek indirip saklayın.</p>
+        <p class="aciklama">Randevular ve giderler yalnızca bu telefonda durur. Telefon değişirse ya da tarayıcı verileri silinirse kaybolur. Ayda bir yedek alıp telefonun dışında saklayın.</p>
+        <p id="yedek-durum">${yedekYazisi()}</p>
         <div class="sira"><button type="button" class="ikincil" id="yedek-indir">Yedeği indir</button><button type="button" class="ikincil" id="yedek-yukle">Yedekten yükle</button></div>
+        ${paylasabilir() ? '<button type="button" class="ikincil" id="yedek-paylas">Drive’a ya da başka yere gönder</button>' : ''}
         <input type="file" id="yedek-dosya" accept=".json,application/json" hidden>
         <p class="hata" id="yedek-hata" role="alert" hidden></p></section>
       <section class="kutu"><h2>Örnek veriler</h2>${a.ornek
@@ -657,6 +680,25 @@ body.gecis{animation:dokunma-kilidi .38s}
     kaydet(); ciz(false);
   }
   const IPHONE = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const gunAy = t => Number(t.slice(8, 10)) + ' ' + BR.AYLAR[Number(t.slice(5, 7)) - 1] + ' ' + t.slice(0, 4);
+  function yedekYazisi() {
+    const y = BR.yedekDurumu(d.veri, bugun());
+    return y.gun === null ? 'Henüz yedek alınmadı.' : `Son yedek: ${gunAy(d.veri.ayar.sonYedek)} (${y.gun === 0 ? 'bugün' : y.gun + ' gün önce'}).`;
+  }
+  function paylasabilir() {
+    try { return !!(navigator.canShare && navigator.share && navigator.canShare({ files: [new File(['{}'], 'yedek.json', { type: 'application/json' })] })); } catch (e) { return false; }
+  }
+  // Yedek alındı: tarihi yaz, ekrandaki durumu güncelle.
+  function yedekAlindi() {
+    d.veri.ayar.sonYedek = bugun(); d.veri.ayar.yedekErtele = '';
+    kaydet();
+    if ($('#yedek-durum')) $('#yedek-durum').textContent = yedekYazisi();
+  }
+  function yedekPaylas() {
+    const dosya = new File([JSON.stringify(d.veri)], `berber-yedek-${bugun()}.json`, { type: 'application/json' });
+    navigator.share({ files: [dosya] }).then(() => { yedekAlindi(); bildir('Yedek gönderildi.', 4000); }, e => { if (!e || e.name !== 'AbortError') yedekIndir(); });
+  }
+
   function yedekIndir() {
     const ad = `berber-yedek-${bugun()}.json`, icerik = JSON.stringify(d.veri);
     const indir = () => {
@@ -664,6 +706,7 @@ body.gecis{animation:dokunma-kilidi .38s}
       const a = document.createElement('a');
       a.href = url; a.download = ad; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 15000);
+      yedekAlindi();
       bildir('Yedek dosyası hazırlandı: ' + ad + '. İndirilenler klasörüne bakın.', 5000);
     };
     // iPhone'da ana ekrana eklenmiş uygulamada dosya indirme güvenilir değil; paylaşım sayfası ("Dosyalara Kaydet") kullanılır.
@@ -672,7 +715,7 @@ body.gecis{animation:dokunma-kilidi .38s}
         const dosya = new File([icerik], ad, { type: 'application/json' });
         if (navigator.canShare({ files: [dosya] })) {
           navigator.share({ files: [dosya] }).then(
-            () => bildir('Yedek paylaşıldı. “Dosyalara Kaydet” ile saklayın.', 5000),
+            () => { yedekAlindi(); bildir('Yedek paylaşıldı. “Dosyalara Kaydet” ile saklayın.', 5000); },
             e => { if (!e || e.name !== 'AbortError') indir(); });
           return;
         }
@@ -1001,6 +1044,9 @@ body.gecis{animation:dokunma-kilidi .38s}
     if ((el = h('[data-yukari]'))) return islemTasi(el.dataset.yukari, -1);
     if ((el = h('[data-asagi]'))) return islemTasi(el.dataset.asagi, 1);
     if (h('#yedek-indir')) return yedekIndir();
+    if (h('#yedek-paylas')) return yedekPaylas();
+    if (h('#yedek-sonra')) { d.veri.ayar.yedekErtele = BR.gunEkle(bugun(), 7); kaydet(); return ciz(false); }
+    if (h('#yedek-git')) { d.sekme = 'ayar'; ciz(true); const y = $('#yedek-durum'); if (y) y.scrollIntoView({ block: 'center' }); return; }
     if (h('#yedek-yukle')) return $('#yedek-dosya').click();
     if (h('#ornek-yukle')) return onaySayfasi('Örnek verileri yükle', `Şu anki ${say(d.veri.randevular.length)} randevu, işlemler, fiyatlar ve ayarlar silinir; yerine örnek veriler gelir. Önce yedek indirmek isteyebilirsiniz.`, 'ornek-evet', 'Örnekleri yükle');
     if (h('#ornek-evet')) return veriDegistir(BR.ornekVeri(bugun()), 'Örnek veriler yüklendi');
