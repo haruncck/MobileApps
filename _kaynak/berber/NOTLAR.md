@@ -173,3 +173,25 @@ Kontroller: 70 hesap testi, 239 ekran denetimi. Gerçek telefonda denenmedi.
   olmuyordu. Yerine girişli bulut yedeği (Supabase) yapılacak.
 
 Kontroller: 72 hesap testi, 253 ekran denetimi. Gerçek telefonda denenmedi.
+
+## Bulut yedeği (Supabase) — 30 Kasım 2026
+
+Durum: yalnızca **deneme kopyasında** (`berber-deneme/`). Berberin kullandığı `berber/` klasörüne dokunulmadı; kullanıcı
+onayından sonra (planlanan: 6 Aralık Pazar) `berber-deneme/` içeriği `berber/` üzerine kopyalanacak.
+Testler `BERBER_KLASOR=berber-deneme` ile çalıştırılır (varsayılan `berber`; bulut testleri o klasörde henüz geçmez).
+
+- Kapsam: tek telefon, e-posta + şifre ile giriş, her kayıttan ~2,5 sn sonra bütün defter tek satır JSON olarak
+  `public.yedekler` tablosuna yazılır. Yeni telefonda giriş yapınca buluttaki kayıtlar yüklenir.
+- Kütüphane yok: `bulut.js` Supabase Auth ve REST uçlarına doğrudan `fetch` ile gider. Sayfadaki anahtar *publishable*
+  anahtardır; veriyi satır güvenliği kuralları korur. Gizli anahtar hiçbir yerde kullanılmaz.
+- Üstüne yazma koruması: telefon, bulutta gördüğü son `guncelleme` değerini hatırlar ve yalnızca o sürümün üstüne yazar
+  (PATCH + filtre). Bulut başka yerden değişmişse yazmaz, “Hangi kayıtlar kalsın?” diye sorar. Karar verilene kadar
+  kendiliğinden yazım durur. “Buluttakini yükle” seçilirse telefondaki eski kopya `<anahtar>-onceki` altında saklanır.
+- Örnek kayıtlar buluta gitmez. Yalnızca örnek veri varken kendiliğinden yazım yapılmaz (buluttaki defter boşalmasın).
+- İnternet yoksa kayıt telefonda kalır, “bekliyor” işaretlenir; bağlantı gelince, uygulama öne gelince ve 30 sn’de bir denenir.
+- E-postadaki bağlantılar (onay, şifre yenileme) oturum açmaz: iPhone’da bağlantı Safari’de açılır, ana ekrandaki
+  uygulamanın kaydı ayrıdır. Onaydan sonra kullanıcı uygulamada giriş yapar.
+- Bilinen sınırlar: Supabase’in hazır e-posta servisi yalnızca proje ekibindeki adreslere gönderir (saatte 2 ileti).
+  Berberin adresine onay/şifre e-postası gitmesi için özel SMTP gerekir; o zamana kadar “Confirm email” kapalı tutulur
+  ve unutulan şifre panelden yenilenir. İki telefon aynı anda kullanılırsa birleştirme yok, seçim sorulur.
+  Gerçek Supabase projesine karşı buradan deneme yapılamadı (ağ kapalı); denetimler sahte sunucuyla.
