@@ -1,9 +1,11 @@
 // Berber Randevu — çevrimdışı çalışma.
 // Önce ağ denenir (yeni sürüm hemen gelsin); ağ yoksa ya da 4 saniyede yanıt vermezse önbellekteki kopya kullanılır.
-const C = "berber-v3", F = ["./", "hesap.js", "ornek.js", "ses.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+// Önbellek adı klasöre göre seçilir: aynı adresteki deneme kopyası ("berber-deneme") canlı uygulamanın önbelleğine dokunmaz.
+const KLASOR = new URL(self.registration.scope).pathname.split("/").filter(Boolean).pop() || "berber";
+const C = KLASOR + "-v4", F = ["./", "hesap.js", "ornek.js", "ses.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(C).then(c => c.addAll(F))); self.skipWaiting(); });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("berber-") && k !== C).map(k => caches.delete(k)))));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C && k.replace(/-v\d+$/, "") === KLASOR).map(k => caches.delete(k)))));
   self.clients.claim();
 });
 self.addEventListener("fetch", e => {
