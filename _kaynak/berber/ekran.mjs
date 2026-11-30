@@ -9,13 +9,43 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PW || 'playwright');
-const kok = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../berber');
+const kok = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../' + (process.env.BERBER_KLASOR || 'berber'));
 const cikti = path.resolve(process.argv[2] || '/tmp/berber-ekran');
 await mkdir(cikti, { recursive: true });
 
 const TUR = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png',
   '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
+// Sahte bulut (Supabase uçlarının küçük bir taklidi): bulut.js bu adrese yönlendirilir, gerçek ağa çıkılmaz.
+const SON = Date.parse('2026-11-21T14:25:00+03:00') / 1000 + 3600;
+const sb = {};
+const sbSifirla = () => Object.assign(sb, { satir: null, istekler: [], kapali: false, onay: false, yenileHata: false, jeton: 0 });
+sbSifirla();
+async function sahteBulut(istek, yanit, u) {
+  let ham = ''; for await (const p of istek) ham += p;
+  const govde = ham ? JSON.parse(ham) : null, yol = u.pathname.replace('/sb', ''), q = u.searchParams;
+  sb.istekler.push({ yontem: istek.method, yol, sorgu: u.search, govde, yetki: istek.headers.authorization || '' });
+  if (sb.kapali) return istek.socket.destroy();
+  const ver = (d, g) => yanit.writeHead(d, { 'content-type': 'application/json' }).end(g === undefined ? '' : JSON.stringify(g));
+  const oturum = e => ({ access_token: 'j' + (++sb.jeton), refresh_token: 'y' + sb.jeton, expires_at: SON, user: { id: 'kul-1', email: e || 'berber@ornek.com' } });
+  if (yol === '/auth/v1/token' && q.get('grant_type') === 'password') return govde.password === 'yanlis-sifre' ? ver(400, { error_code: 'invalid_credentials' }) : ver(200, oturum(govde.email));
+  if (yol === '/auth/v1/token') return sb.yenileHata ? ver(400, { error_code: 'refresh_token_not_found' }) : ver(200, oturum());
+  if (yol === '/auth/v1/signup') return sb.onay ? ver(200, { id: 'kul-1', email: govde.email, identities: [{}] }) : ver(200, oturum(govde.email));
+  if (yol === '/auth/v1/recover' || yol === '/auth/v1/user') return ver(200, {});
+  if (yol === '/auth/v1/logout') return ver(204);
+  if (yol === '/rest/v1/yedekler') {
+    if (istek.method === 'GET') return ver(200, sb.satir ? [sb.satir] : []);
+    if (istek.method === 'PATCH') {
+      if (!sb.satir || sb.satir.guncelleme !== q.get('guncelleme').replace('eq.', '')) return ver(200, []);
+      sb.satir = { veri: govde.veri, guncelleme: govde.guncelleme }; return ver(200, [{ guncelleme: govde.guncelleme }]);
+    }
+    if (sb.satir && !q.get('on_conflict')) return ver(409, { code: '23505' });
+    sb.satir = { veri: govde.veri, guncelleme: govde.guncelleme }; return ver(201, [{ guncelleme: govde.guncelleme }]);
+  }
+  ver(404, {});
+}
 const sunucu = createServer(async (istek, yanit) => {
+  const u = new URL(istek.url, 'http://x');
+  if (u.pathname.startsWith('/sb/')) return sahteBulut(istek, yanit, u);
   let yol = decodeURIComponent(new URL(istek.url, 'http://x').pathname).replace(/^\/berber-deneme\//, '/');
   if (yol.endsWith('/')) yol += 'index.html';
   const dosya = path.join(kok, yol);
@@ -36,9 +66,11 @@ async function ac(tema, depo, sw, ilk, saat) {
   const baglam = await tarayici.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
     locale: 'tr-TR', timezoneId: 'Europe/Istanbul', colorScheme: tema, serviceWorkers: sw ? 'allow' : 'block', acceptDownloads: true });
   const s = await baglam.newPage();
-  s.on('console', m => { if (m.type() === 'error') hatalar.push(m.text()); });
+  s.on('console', m => { if (m.type() === 'error' && !m.location().url.includes('/sb/')) hatalar.push(m.text()); });
   s.on('pageerror', e => hatalar.push(String(e)));
-  s.on('response', y => { if (y.status() >= 400) hatalar.push(y.status() + ' ' + y.url()); });
+  s.on('response', y => { if (y.status() >= 400 && !y.url().includes('/sb/')) hatalar.push(y.status() + ' ' + y.url()); });
+  // bulut.js'teki adres sahte buluta çevrilir
+  await s.route('**/bulut.js', async r => r.fulfill({ contentType: 'text/javascript; charset=utf-8', body: (await readFile(path.join(kok, 'bulut.js'), 'utf8')).replace(/adres: 'https:[^']+'/, `adres: '${adres}sb'`) }));
   await s.clock.install({ time: new Date(saat || '2026-11-21T14:25:00+03:00') });
   if (depo !== undefined) await s.addInitScript(d => { if (!sessionStorage.getItem('ekildi')) { localStorage.setItem('berber-v1', d); sessionStorage.setItem('ekildi', '1'); } }, depo);
   if (ilk) await s.addInitScript(ilk);
@@ -189,7 +221,7 @@ const kayit = s => s.evaluate(() => JSON.parse(localStorage.getItem('berber-v1')
 }
 
 /* ---------- Task 5: istatistik ---------- */
-const BR = require('../../berber/hesap.js'); require('../../berber/ornek.js');
+const BR = require(kok + '/hesap.js'); require(kok + '/ornek.js');
 const ORNEK = BR.ornekVeri('2026-11-21'), SIMDI = new Date(2026, 10, 21, 14, 25);
 const bekle = (tur, tarih) => BR.istatistik(ORNEK.randevular, tur, tarih, SIMDI);
 const tr = n => new Intl.NumberFormat('tr-TR').format(n);
@@ -845,7 +877,7 @@ const konus = (s, yazi, ara) => s.evaluate(([y, a]) => window.__ses.konus(y, a),
   await s.evaluate(() => Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(r, 6000))]));
   await s.goto(adres + '?fbclid=WA1'); await s.waitForSelector('.rnd'); await s.waitForTimeout(600);
   const anahtarlar = await s.evaluate(async () => { const ad = (await caches.keys()).find(k => k.startsWith('berber-')); return [ad, ...(await (await caches.open(ad)).keys()).map(r => r.url)]; });
-  denet(anahtarlar[0] === 'berber-v4' && !anahtarlar.some(u => u.includes('?')), 'çevrimdışı: önbellekte parametreli adres tutulmaz');
+  denet(anahtarlar[0] === 'berber-v5' && !anahtarlar.some(u => u.includes('?')), 'çevrimdışı: önbellekte parametreli adres tutulmaz');
   await baglam.setOffline(true); hatalar.length = 0;
   await s.goto(adres + '?fbclid=WA2').catch(() => {});
   denet(await s.waitForSelector('.rnd', { timeout: 6000 }).then(() => true, () => false), 'çevrimdışı: parametreli bağlantı internetsiz de açılır');
@@ -1041,6 +1073,156 @@ const eskiVeri = (sonYedek) => {
   const depo = await s.evaluate(() => ({ canli: localStorage.getItem('berber-v1'), deneme: !!localStorage.getItem('berber-deneme-v1') }));
   denet(depo.canli === '{"canli":true}' && depo.deneme, 'deneme: ayrı kayıt anahtarı kullanır, canlı kayıt değişmez');
   await baglam.close();
+}
+
+/* ---------- bulut yedeği ---------- */
+const bulutNot = s => s.evaluate(() => JSON.parse(localStorage.getItem('berber-v1-bulut')));
+const ayarAc = async s => { await s.click('#sekmeler [data-sekme="ayar"]'); await s.waitForSelector('#bulut-kutu'); };
+const girisYap = async (s, sifre) => {
+  await s.click('#bulut-ac'); await s.waitForSelector('#sayfa.acik #bl-eposta'); await s.waitForTimeout(500);
+  await s.fill('#bl-eposta', 'Berber@Ornek.com'); await s.fill('#bl-sifre', sifre || 'gizli123'); await s.click('#bl-giris');
+};
+const randevuEkle = async (s, ad) => {
+  await s.click('#sekmeler [data-sekme="gun"]'); await s.locator('.dilim.bos').first().click(); await s.waitForSelector('#sayfa.acik #f-ad'); await s.waitForTimeout(450);
+  await s.fill('#f-ad', ad); await s.click('#f-kaydet'); await s.waitForSelector('#sayfa:not(.acik)', { state: 'attached' });
+};
+const bulutVeri = n => { const v = eskiVeri('2026-11-20'); v.ayar.dukkan = 'Buluttaki Dükkân'; v.randevular = v.randevular.slice(0, n); return v; };
+{
+  // giriş sayfası: doğrulama ve yanlış şifre
+  sbSifirla();
+  const { baglam, s } = await ac('light', JSON.stringify(eskiVeri('2026-11-20')));
+  await ayarAc(s);
+  denet(await s.locator('#bulut-ac').isVisible() && (await s.locator('#bulut-kutu').innerText()).includes('kendiliğinden'), 'bulut: giriş yapılmamışken Ayarlar’da giriş düğmesi var');
+  await s.click('#bulut-ac'); await s.waitForSelector('#sayfa.acik #bl-eposta'); await s.waitForTimeout(500);
+  await s.click('#bl-giris');
+  denet((await s.locator('#bl-hata').innerText()).includes('E-posta') && sb.istekler.length === 0, 'bulut: e-posta boşken istek gitmez, uyarı çıkar');
+  await s.fill('#bl-eposta', 'berber@ornek.com'); await s.fill('#bl-sifre', '123'); await s.click('#bl-giris');
+  denet((await s.locator('#bl-hata').innerText()).includes('6 karakter') && sb.istekler.length === 0, 'bulut: kısa şifre uyarısı');
+  await s.fill('#bl-sifre', 'yanlis-sifre'); await s.click('#bl-giris');
+  await s.waitForFunction(() => !document.querySelector('#bl-hata').hidden);
+  denet((await s.locator('#bl-hata').innerText()).includes('yanlış') && !(await bulutNot(s)), 'bulut: yanlış şifrede açıklama çıkar, oturum açılmaz');
+  await tasmaYok(s, 'bulut giriş'); await cek(s, 'bulut-giris');
+  sb.onay = true; await s.fill('#bl-sifre', 'gizli123'); await s.click('#bl-hesap');
+  await s.waitForFunction(() => !document.querySelector('#bl-bilgi').hidden);
+  denet((await s.locator('#bl-bilgi').innerText()).includes('Onay bağlantısı') && sb.istekler.at(-1).sorgu.includes(encodeURIComponent(adres)), 'bulut: hesap açınca onay bekleniyorsa bilgi verilir, dönüş adresi gönderilir');
+  await s.click('#bl-unuttum'); await s.waitForFunction(() => document.querySelector('#bl-bilgi').textContent.includes('yenileme'));
+  denet(sb.istekler.at(-1).yol === '/auth/v1/recover' && sb.istekler.at(-1).govde.email === 'berber@ornek.com', 'bulut: şifremi unuttum bağlantı ister');
+  await baglam.close();
+}
+{
+  // ilk giriş: bulut boş, telefondaki kayıtlar yazılır; sonraki değişiklikler kendiliğinden gider
+  sbSifirla();
+  const { baglam, s } = await ac('light', JSON.stringify(eskiVeri('')));
+  denet(await s.locator('#yedek-serit').isVisible(), 'bulut: girişten önce yedek hatırlatması görünür');
+  await ayarAc(s); await girisYap(s);
+  await s.waitForFunction(() => /Son yedek: bugün 14:2\d/.test((document.querySelector('#bulut-durum') || {}).textContent || ''));
+  const ilk = sb.istekler.find(i => i.yol === '/rest/v1/yedekler' && i.yontem === 'POST');
+  denet(ilk && ilk.govde.kullanici === 'kul-1' && ilk.govde.veri.randevular.length === 6 && ilk.yetki === 'Bearer j1', 'bulut: ilk girişte telefondaki kayıtlar buluta yazılır');
+  denet(sb.istekler[0].govde.email === 'berber@ornek.com', 'bulut: e-posta küçük harfle gönderilir');
+  denet((await s.locator('#bulut-kutu').innerText()).includes('berber@ornek.com') && await s.locator('#bulut-cikis').isVisible(), 'bulut: girişten sonra hesap ve çıkış düğmesi görünür');
+  await cek(s, 'bulut-ayar'); await tasmaYok(s, 'bulut ayar');
+  await randevuEkle(s, 'Bulut Müşterisi');
+  denet(await s.locator('#yedek-serit').count() === 0, 'bulut: yedek güncelken dosya yedeği hatırlatılmaz');
+  denet((await bulutNot(s)).bekliyor === true, 'bulut: değişiklik önce bekliyor olarak işaretlenir');
+  await s.waitForFunction(() => JSON.parse(localStorage.getItem('berber-v1-bulut')).bekliyor === false, null, { timeout: 8000 });
+  const son = sb.istekler.at(-1);
+  denet(son.yontem === 'PATCH' && son.sorgu.includes('guncelleme=eq.') && sb.satir.veri.randevular.some(r => r.ad === 'Bulut Müşterisi'), 'bulut: değişiklik birkaç saniye içinde kendiliğinden yazılır');
+  // internet yokken bekler, gelince yazar
+  sb.kapali = true; await randevuEkle(s, 'İnternetsiz Kayıt'); await s.waitForTimeout(3200);
+  await ayarAc(s);
+  denet((await bulutNot(s)).bekliyor === true && (await s.locator('#bulut-durum').innerText()).includes('İnternet yok'), 'bulut: internet yokken yedek bekler ve bunu söyler');
+  denet((await kayit(s)).randevular.some(r => r.ad === 'İnternetsiz Kayıt'), 'bulut: internet yokken kayıt telefonda durur');
+  sb.kapali = false; await s.click('#bulut-simdi');
+  await s.waitForFunction(() => JSON.parse(localStorage.getItem('berber-v1-bulut')).bekliyor === false);
+  denet(sb.satir.veri.randevular.some(r => r.ad === 'İnternetsiz Kayıt'), 'bulut: bağlantı gelince bekleyen yedek yazılır');
+  // sayfa yeniden açılınca oturum sürer, boş yere yazmaz
+  const once = sb.istekler.length;
+  await s.reload(); await s.waitForSelector('.dilim, .rnd'); await s.waitForTimeout(400);
+  await ayarAc(s);
+  denet(await s.locator('#bulut-cikis').isVisible() && sb.istekler.length === once, 'bulut: yeniden açılışta oturum sürer, değişiklik yokken istek gitmez');
+  // çıkış
+  await s.click('#bulut-cikis'); await s.waitForSelector('#sayfa.acik #bulut-cikis-evet'); await s.waitForTimeout(650); await s.click('#bulut-cikis-evet');
+  await s.waitForSelector('#bulut-ac');
+  denet((await bulutNot(s)) === null && (await kayit(s)).randevular.length === 8, 'bulut: çıkışta oturum silinir, kayıtlar telefonda kalır');
+  await baglam.close();
+}
+{
+  // yeni telefon: örnek verilerle açılan uygulamaya giriş yapınca buluttaki kayıtlar gelir
+  sbSifirla(); sb.satir = { veri: bulutVeri(4), guncelleme: '2026-11-20T09:00:00.000Z' };
+  const { baglam, s } = await ac('light');
+  await ayarAc(s); await girisYap(s);
+  await s.waitForFunction(() => document.querySelector('#baslik-dukkan').textContent.includes('Buluttaki'));
+  const v = await kayit(s);
+  denet(v.randevular.length === 4 && !v.ayar.ornek && !sb.istekler.some(i => i.yontem === 'POST' && i.yol === '/rest/v1/yedekler'), 'bulut: yeni telefonda buluttaki kayıtlar yüklenir, bulutun üstüne yazılmaz');
+  denet((await bulutNot(s)).bilinen === '2026-11-20T09:00:00.000Z', 'bulut: yüklenen sürüm hatırlanır');
+  await randevuEkle(s, 'Yeni Telefon Kaydı');
+  await s.waitForFunction(() => JSON.parse(localStorage.getItem('berber-v1-bulut')).bekliyor === false, null, { timeout: 8000 });
+  denet(sb.satir.veri.randevular.length === 5, 'bulut: yüklemeden sonraki değişiklik buluta yazılır');
+  // örnek verilere dönmek buluttaki defteri boşaltmaz
+  await ayarAc(s); await s.click('#ornek-yukle'); await s.waitForSelector('#sayfa.acik #ornek-evet'); await s.waitForTimeout(650); await s.click('#ornek-evet');
+  await s.waitForTimeout(3200);
+  denet(sb.satir.veri.randevular.length === 5, 'bulut: örnek veriler yüklenince buluttaki defter silinmez');
+  await baglam.close();
+}
+{
+  // iki tarafta da farklı kayıt var: sorulur
+  sbSifirla(); sb.satir = { veri: bulutVeri(3), guncelleme: '2026-11-20T09:00:00.000Z' };
+  const { baglam, s } = await ac('light', JSON.stringify(eskiVeri('2026-11-20')));
+  await ayarAc(s); await girisYap(s);
+  await s.waitForSelector('#sayfa.acik #bl-yukle'); await s.waitForTimeout(500);
+  denet((await s.locator('#sayfa').innerText()).includes('3 randevu') && (await s.locator('#sayfa').innerText()).includes('6 randevu'), 'bulut: iki tarafta farklı kayıt varsa sayılarıyla sorulur');
+  await cek(s, 'bulut-secim'); await tasmaYok(s, 'bulut seçim');
+  await s.click('#sayfa-kapat'); await s.waitForSelector('#sayfa:not(.acik)', { state: 'attached' });
+  await randevuEkle(s, 'Karar Öncesi'); await s.waitForTimeout(3200);
+  denet(sb.satir.veri.randevular.length === 3, 'bulut: karar verilmeden bulutun üstüne yazılmaz');
+  denet(await s.locator('#yedek-serit #bulut-sec').isVisible(), 'bulut: karar bekleyen durum gün ekranında hatırlatılır');
+  await s.click('#bulut-sec'); await s.waitForSelector('#sayfa.acik #bl-yaz'); await s.waitForTimeout(500); await s.click('#bl-yaz');
+  await s.waitForFunction(() => { const n = JSON.parse(localStorage.getItem('berber-v1-bulut')); return !n.cakisma && n.bekliyor === false; });
+  denet(sb.satir.veri.randevular.length === 7 && sb.istekler.at(-1).sorgu.includes('on_conflict'), 'bulut: “telefondakini yaz” seçilince buluttakinin yerine geçer');
+  // bulut başka telefondan değişti: yazarken fark edilir, buluttaki seçilebilir
+  sb.satir = { veri: bulutVeri(2), guncelleme: '2026-11-21T10:00:00.000Z' };
+  await randevuEkle(s, 'Çakışan Kayıt');
+  await s.waitForSelector('#sayfa.acik #bl-yukle', { timeout: 8000 }); await s.waitForTimeout(500);
+  denet(sb.satir.veri.randevular.length === 2, 'bulut: başka yerden değişen bulutun üstüne yazılmaz');
+  await s.click('#bl-yukle'); await s.waitForFunction(() => document.querySelector('#baslik-dukkan').textContent.includes('Buluttaki'));
+  const onceki = await s.evaluate(() => JSON.parse(localStorage.getItem('berber-v1-onceki')));
+  denet((await kayit(s)).randevular.length === 2 && onceki.randevular.length === 8, 'bulut: “buluttakini yükle” telefondakini değiştirir, eski kopya saklanır');
+  await baglam.close();
+}
+{
+  // oturum süresi bitmiş ve yenilenemiyor: kullanıcıya söylenir, kayıt telefonda kalır
+  sbSifirla(); sb.yenileHata = true;
+  const eski = JSON.stringify({ oturum: { access_token: 'j0', refresh_token: 'y0', expires_at: 1000, user: { id: 'kul-1', email: 'berber@ornek.com' } }, bilinen: 'Z', bekliyor: true });
+  const { baglam, s } = await ac('light', JSON.stringify(eskiVeri('2026-11-20')), false, `localStorage.setItem('berber-v1-bulut', ${JSON.stringify(eski)});`);
+  await s.waitForFunction(() => !JSON.parse(localStorage.getItem('berber-v1-bulut')).oturum);
+  await ayarAc(s);
+  denet(await s.locator('#bulut-ac').isVisible() && (await s.locator('#bulut-durum').innerText()).includes('yeniden giriş'), 'bulut: oturum kapandıysa yeniden giriş istenir');
+  await baglam.close();
+}
+{
+  // e-postadaki bağlantıdan dönüş: yeni şifre, onay, süresi geçmiş bağlantı
+  sbSifirla();
+  const git = async ek => {
+    const baglam = await tarayici.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', locale: 'tr-TR', timezoneId: 'Europe/Istanbul' });
+    const s = await baglam.newPage();
+    await s.route('**/bulut.js', async r => r.fulfill({ contentType: 'text/javascript; charset=utf-8', body: (await readFile(path.join(kok, 'bulut.js'), 'utf8')).replace(/adres: 'https:[^']+'/, `adres: '${adres}sb'`) }));
+    await s.clock.install({ time: new Date('2026-11-21T14:25:00+03:00') });
+    await s.goto(adres + ek); await s.waitForSelector('#sayfa.acik'); await s.waitForTimeout(500);
+    return { baglam, s };
+  };
+  const a = await git('#access_token=gizli-jeton&refresh_token=r&type=recovery');
+  denet(await a.s.locator('#bl-sifre-kaydet').isVisible() && !(await a.s.evaluate(() => location.href)).includes('gizli-jeton'), 'bulut: şifre bağlantısı yeni şifre sayfasını açar, jeton adreste kalmaz');
+  await a.s.fill('#bl-sifre', 'yenigizli'); await a.s.click('#bl-sifre-kaydet');
+  await a.s.waitForSelector('#bl-giris');
+  const put = sb.istekler.find(i => i.yol === '/auth/v1/user');
+  denet(put && put.yetki === 'Bearer gizli-jeton' && put.govde.password === 'yenigizli' && (await a.s.locator('#bl-bilgi').innerText()).includes('Şifre değişti'), 'bulut: yeni şifre kaydedilir ve giriş sayfasına dönülür');
+  await a.baglam.close();
+  const b = await git('#access_token=x&type=signup');
+  denet((await b.s.locator('#bl-bilgi').innerText()).includes('onaylandı') && (await b.s.evaluate(() => localStorage.getItem('berber-v1-bulut'))) === null, 'bulut: onay bağlantısı giriş sayfasını açar, kendiliğinden oturum açmaz');
+  await b.baglam.close();
+  const c = await git('#error=access_denied&error_code=otp_expired');
+  denet((await c.s.locator('#bl-bilgi').innerText()).includes('süresi dolmuş'), 'bulut: süresi geçmiş bağlantı açıklanır');
+  await c.baglam.close();
 }
 
 /* EK-DENETIMLER */
